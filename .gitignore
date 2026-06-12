@@ -7,3 +7,5 @@ build/
 *.egg-info/
 media/
 preview/
+.DS_Store
+exports/
