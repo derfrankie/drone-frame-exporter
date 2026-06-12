@@ -25,6 +25,8 @@ def test_build_makedng_command_uses_linear_dng_metadata() -> None:
     assert "Hover Frame Extractor Linear RGB" in command
     assert "--matrix1" in command
     assert "XYZ_sRGB_D65" in command
+    assert "--linearization" in command
+    assert "16bit_sRGB_invert" in command
 
 
 def test_export_linear_dng_from_tiff_wraps_dnglab_failure(tmp_path, monkeypatch) -> None:

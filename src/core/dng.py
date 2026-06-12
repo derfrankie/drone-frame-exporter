@@ -42,5 +42,7 @@ def _build_makedng_command(dnglab: str, tiff_path: Path, output_path: Path) -> l
         "XYZ_sRGB_D65",
         "--illuminant1",
         "D65",
+        "--linearization",
+        "16bit_sRGB_invert",
         "-f",
     ]
