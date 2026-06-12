@@ -19,7 +19,7 @@ from core.sync import (
     SYNC_MODE_OFFSET,
     SYNC_MODE_RELATIVE_START,
 )
-from core.video import inspect_video, is_wide_gamut_source, load_embedded_gps_track
+from core.video import apply_embedded_gps_start_time, inspect_video, is_wide_gamut_source, load_embedded_gps_track
 
 app = typer.Typer(help="Extract JPG frames from local drone videos and sync them with GPX/FIT tracks.")
 console = Console()
@@ -102,11 +102,7 @@ def export_command(
     try:
         frame_values = _parse_frame_values(times=times, frame=frame)
         video_metadata = inspect_video(video)
-        gpx_index = (
-            load_track(gpx)
-            if gpx is not None
-            else load_embedded_gps_track(video, anchor_timestamp=video_metadata.creation_time)
-        )
+        gpx_index = _load_track_for_video_sync(video, video_metadata, gpx)
         relative_start_time = _parse_iso_datetime(start_time) if start_time else None
         frame_requests = [ExportFrameRequest(frame_seconds=value) for value in frame_values]
         records, manifest_path = export_frames(
@@ -177,6 +173,7 @@ def preview_map_command(
     """Create a local HTML preview that places the video and selected frames on the track."""
     try:
         video_metadata = inspect_video(video)
+        _load_embedded_start_time_for_sync(video, video_metadata)
         gpx_index = load_track(gpx)
         relative_start_time = _parse_iso_datetime(start_time) if start_time else None
         frame_values = _parse_frame_values(times=times, frame=None) if times else []
@@ -271,6 +268,29 @@ def _build_preview_markers(
             }
         )
     return markers
+
+
+def _load_track_for_video_sync(
+    video: Path,
+    video_metadata,
+    gpx: Path | None,
+):
+    if gpx is not None:
+        _load_embedded_start_time_for_sync(video, video_metadata)
+        return load_track(gpx)
+    embedded_track = load_embedded_gps_track(video)
+    apply_embedded_gps_start_time(video_metadata, embedded_track)
+    return embedded_track
+
+
+def _load_embedded_start_time_for_sync(video: Path, video_metadata) -> None:
+    if not video_metadata.has_embedded_gps:
+        return
+    try:
+        embedded_track = load_embedded_gps_track(video)
+    except DroneFrameExtractorError:
+        return
+    apply_embedded_gps_start_time(video_metadata, embedded_track)
 
 
 def main() -> None:

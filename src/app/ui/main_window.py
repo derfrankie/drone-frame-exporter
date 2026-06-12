@@ -45,10 +45,13 @@ from core.sync import (
     SYNC_MODE_ABSOLUTE_VIDEO,
     SYNC_MODE_OFFSET,
     SYNC_MODE_RELATIVE_START,
+    resolve_video_start_time,
     resolve_frame_time,
 )
 from core.utils import ensure_utc_assuming_local
-from core.video import inspect_video, is_wide_gamut_source, load_embedded_gps_track
+from core.video import apply_embedded_gps_start_time, inspect_video, is_wide_gamut_source, load_embedded_gps_track
+
+VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".avi"}
 
 
 @dataclass(slots=True)
@@ -108,6 +111,7 @@ class DroneFrameExtractorWindow(QMainWindow):
             self.video_path_edit.setText(str(initial_video))
         if initial_gpx is not None:
             self.gpx_path_edit.setText(str(initial_gpx))
+        self._refresh_video_nav_buttons()
         QTimer.singleShot(0, self._load_initial_files)
 
     def _build_ui(self) -> None:
@@ -192,16 +196,24 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.output_edit = QLineEdit()
         files_layout.addWidget(QLabel("Video"), 0, 0)
         files_layout.addWidget(self.video_path_edit, 0, 1)
+        self.previous_video_button = QPushButton("‹")
+        self.previous_video_button.setToolTip("Load the previous video in this folder.")
+        self.previous_video_button.setFixedWidth(34)
+        files_layout.addWidget(self.previous_video_button, 0, 2)
+        self.next_video_button = QPushButton("›")
+        self.next_video_button.setToolTip("Load the next video in this folder.")
+        self.next_video_button.setFixedWidth(34)
+        files_layout.addWidget(self.next_video_button, 0, 3)
         self.video_button = QPushButton("Choose…")
-        files_layout.addWidget(self.video_button, 0, 2)
+        files_layout.addWidget(self.video_button, 0, 4)
         files_layout.addWidget(QLabel("Track"), 1, 0)
-        files_layout.addWidget(self.gpx_path_edit, 1, 1)
+        files_layout.addWidget(self.gpx_path_edit, 1, 1, 1, 3)
         self.gpx_button = QPushButton("Choose…")
-        files_layout.addWidget(self.gpx_button, 1, 2)
+        files_layout.addWidget(self.gpx_button, 1, 4)
         files_layout.addWidget(QLabel("Output"), 2, 0)
-        files_layout.addWidget(self.output_edit, 2, 1)
+        files_layout.addWidget(self.output_edit, 2, 1, 1, 3)
         self.output_button = QPushButton("Choose…")
-        files_layout.addWidget(self.output_button, 2, 2)
+        files_layout.addWidget(self.output_button, 2, 4)
 
         sync_group = QGroupBox("Sync", widget)
         sync_form = QFormLayout(sync_group)
@@ -376,6 +388,8 @@ class DroneFrameExtractorWindow(QMainWindow):
 
     def _connect_signals(self) -> None:
         self.video_button.clicked.connect(self._choose_video)
+        self.previous_video_button.clicked.connect(lambda: self._load_adjacent_video(-1))
+        self.next_video_button.clicked.connect(lambda: self._load_adjacent_video(1))
         self.gpx_button.clicked.connect(self._choose_gpx)
         self.output_button.clicked.connect(self._choose_output_dir)
         self.step_back_5_button.clicked.connect(lambda: self._step_frames(-5))
@@ -420,6 +434,48 @@ class DroneFrameExtractorWindow(QMainWindow):
             self.video_path_edit.setText(path)
             self._load_video(Path(path))
 
+    def _load_adjacent_video(self, direction: int) -> None:
+        if self.video_metadata is None:
+            return
+        siblings = self._video_sibling_paths(self.video_metadata.path)
+        try:
+            current_index = siblings.index(self.video_metadata.path)
+        except ValueError:
+            return
+        next_index = current_index + direction
+        if next_index < 0 or next_index >= len(siblings):
+            self._refresh_video_nav_buttons()
+            return
+        next_path = siblings[next_index]
+        self.video_path_edit.setText(str(next_path))
+        self._load_video(next_path)
+
+    def _video_sibling_paths(self, video_path: Path) -> list[Path]:
+        if not video_path.parent.exists():
+            return []
+        return sorted(
+            (
+                path
+                for path in video_path.parent.iterdir()
+                if path.is_file() and path.suffix.lower() in VIDEO_SUFFIXES
+            ),
+            key=lambda path: path.name.casefold(),
+        )
+
+    def _refresh_video_nav_buttons(self) -> None:
+        can_go_previous = False
+        can_go_next = False
+        if self.video_metadata is not None:
+            siblings = self._video_sibling_paths(self.video_metadata.path)
+            try:
+                current_index = siblings.index(self.video_metadata.path)
+            except ValueError:
+                current_index = -1
+            can_go_previous = current_index > 0
+            can_go_next = 0 <= current_index < len(siblings) - 1
+        self.previous_video_button.setEnabled(can_go_previous)
+        self.next_video_button.setEnabled(can_go_next)
+
     def _choose_gpx(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Choose track", "", "Track files (*.gpx *.fit);;GPX files (*.gpx);;FIT files (*.fit);;All files (*)")
         if path:
@@ -446,9 +502,12 @@ class DroneFrameExtractorWindow(QMainWindow):
         except DroneFrameExtractorError as exc:
             QMessageBox.critical(self, "Video Error", str(exc))
             self.statusBar().showMessage("Video loading failed.")
+            self._refresh_video_nav_buttons()
             return
         finally:
             QApplication.restoreOverrideCursor()
+        self.video_path_edit.setText(str(path))
+        self._refresh_video_nav_buttons()
         preferred_export_format = "tiff" if is_wide_gamut_source(self.video_metadata) else "jpg"
         export_index = self.export_format_combo.findText(preferred_export_format)
         if export_index >= 0:
@@ -461,6 +520,8 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.statusBar().showMessage(f"Loaded video metadata: {path.name}  |  preparing first frame…")
         if self._gpx_source != "external":
             self._try_load_embedded_gpx(path)
+        else:
+            self._load_embedded_start_time_for_sync(path)
         self._restore_exported_markers_for_current_video()
         self._refresh_current_info()
 
@@ -550,10 +611,7 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.statusBar().showMessage("Loading embedded GoPro GPS track…")
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            embedded_track = load_embedded_gps_track(
-                video_path,
-                anchor_timestamp=self.video_metadata.creation_time,
-            )
+            embedded_track = load_embedded_gps_track(video_path)
         except DroneFrameExtractorError:
             embedded_track = None
         finally:
@@ -564,6 +622,7 @@ class DroneFrameExtractorWindow(QMainWindow):
             self._reset_embedded_auto_sync_if_needed()
             self.statusBar().showMessage("Embedded telemetry found, but no usable GPS track was extracted.")
             return
+        self.video_metadata.embedded_gps_start_time = embedded_track.start_time
         self.gpx_path_edit.setText("[Embedded GPS from video]")
         self.sync_mode_combo.setCurrentText(SYNC_MODE_OFFSET)
         reference_index = self.reference_mode_combo.findData(REFERENCE_VIDEO_FIRST)
@@ -579,6 +638,15 @@ class DroneFrameExtractorWindow(QMainWindow):
             source="embedded",
             status_label=f"Loaded embedded GPS track from {video_path.name}",
         )
+
+    def _load_embedded_start_time_for_sync(self, video_path: Path) -> None:
+        if self.video_metadata is None or not self.video_metadata.has_embedded_gps:
+            return
+        try:
+            embedded_track = load_embedded_gps_track(video_path)
+        except DroneFrameExtractorError:
+            return
+        apply_embedded_gps_start_time(self.video_metadata, embedded_track)
 
     def _on_duration_changed(self, duration_ms: int) -> None:
         with QSignalBlocker(self.position_slider):
@@ -947,13 +1015,13 @@ class DroneFrameExtractorWindow(QMainWindow):
                     "The app starts with the video position in seconds. It converts that frame position into a real timestamp, then finds the nearest point on the loaded GPX/FIT track.",
                     "",
                     "Mode = offset:",
-                    "Uses the video's embedded creation time plus the current frame seconds, then adds Derived Offset. Use this when the video clock is basically right but shifted from the track.",
+                    "Uses the video's GPS-derived start time when available, otherwise the embedded creation time, plus the current frame seconds, then adds Derived Offset.",
                     "",
                     "Mode = relative-start:",
                     "Treats Relative Start as the timestamp for video frame 0. Current frame time is Relative Start plus frame seconds. Use this when the video has no trustworthy creation time.",
                     "",
                     "Mode = absolute-video:",
-                    "Uses the video's embedded creation time and frame seconds directly. Derived Offset is ignored. Use this when the video timestamp already matches the track.",
+                    "Uses the video's GPS-derived start time when available, otherwise the embedded creation time, and frame seconds directly. Derived Offset is ignored.",
                     "",
                     "Timestamp Authority:",
                     "Video means the video clock is trusted and cursor sync derives a second offset.",
@@ -979,7 +1047,7 @@ class DroneFrameExtractorWindow(QMainWindow):
                     "4. Click Align Video to Track Cursor.",
                     "",
                     "If Timestamp Authority is Video:",
-                    "The app keeps the video creation time as the base clock and writes the difference into Derived Offset.",
+                    "The app keeps the video start time as the base clock and writes the difference into Derived Offset.",
                     "",
                     "If Timestamp Authority is GPX:",
                     "The app treats the track as correct and switches to relative-start mode. Relative Start becomes GPX cursor time minus current video frame seconds.",
@@ -994,7 +1062,8 @@ class DroneFrameExtractorWindow(QMainWindow):
         if self.video_metadata is None or self.gpx_index is None:
             QMessageBox.information(self, "Missing Data", "Load both video and GPX before aligning.")
             return
-        if self._selected_reference_mode() == REFERENCE_VIDEO_FIRST and self.video_metadata.creation_time is None:
+        video_start_time = resolve_video_start_time(self.video_metadata)
+        if self._selected_reference_mode() == REFERENCE_VIDEO_FIRST and video_start_time is None:
             QMessageBox.information(
                 self,
                 "Missing Video Timestamp",
@@ -1024,7 +1093,6 @@ class DroneFrameExtractorWindow(QMainWindow):
             self._refresh_from_sync_change()
             return
 
-        video_start_time = ensure_utc_assuming_local(self.video_metadata.creation_time)
         video_frame_time = video_start_time + timedelta(seconds=current_frame_seconds)
         total_delta_seconds = (target_point.timestamp - video_frame_time).total_seconds()
         residual_offset = total_delta_seconds

@@ -181,6 +181,11 @@ def load_embedded_gps_track(
     return GpxTrackIndex(points)
 
 
+def apply_embedded_gps_start_time(video_metadata: VideoMetadata, gps_track: GpxTrackIndex | None) -> None:
+    if gps_track is not None:
+        video_metadata.embedded_gps_start_time = gps_track.start_time
+
+
 def _parse_embedded_gps_points(payload: list[dict]) -> list[GpxPoint]:
     points: list[GpxPoint] = []
     for item in payload:

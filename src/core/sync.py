@@ -73,8 +73,9 @@ def _resolve_base_timestamp(
     if sync_mode in {SYNC_MODE_MANUAL_OFFSET, "manual-offset"}:
         if offset_seconds is None:
             raise SyncConfigurationError("Offset mode requires --offset-seconds.")
-        if video_metadata.creation_time is not None:
-            base = ensure_utc_assuming_local(video_metadata.creation_time) + timedelta(
+        video_start_time = resolve_video_start_time(video_metadata)
+        if video_start_time is not None:
+            base = video_start_time + timedelta(
                 seconds=offset_seconds,
             )
             return base, offset_seconds
@@ -93,11 +94,19 @@ def _resolve_base_timestamp(
         return normalized, offset
 
     if sync_mode == SYNC_MODE_ABSOLUTE_VIDEO:
-        if video_metadata.creation_time is None:
+        video_start_time = resolve_video_start_time(video_metadata)
+        if video_start_time is None:
             raise SyncConfigurationError(
                 "Absolute video mode requires a readable video creation timestamp."
             )
-        base = ensure_utc_assuming_local(video_metadata.creation_time)
-        return base, 0.0
+        return video_start_time, 0.0
 
     raise SyncConfigurationError(f"Unsupported sync mode: {sync_mode}")
+
+
+def resolve_video_start_time(video_metadata: VideoMetadata) -> datetime | None:
+    if video_metadata.embedded_gps_start_time is not None:
+        return ensure_utc(video_metadata.embedded_gps_start_time)
+    if video_metadata.creation_time is not None:
+        return ensure_utc_assuming_local(video_metadata.creation_time)
+    return None

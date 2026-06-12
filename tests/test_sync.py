@@ -273,6 +273,39 @@ def test_embedded_gps_offset_can_start_before_video_timestamp() -> None:
     assert resolved.gpx_point.timestamp == datetime(2025, 7, 19, 9, 12, 43, tzinfo=timezone.utc)
 
 
+def test_embedded_gps_start_time_is_used_as_video_frame_zero() -> None:
+    video = VideoMetadata(
+        path=Path("GX010140.MP4"),
+        duration_seconds=42.3,
+        width=5312,
+        height=4648,
+        fps=29.97,
+        creation_time=datetime(2026, 6, 5, 14, 38, 44, tzinfo=timezone.utc),
+        raw_format_name="mov,mp4",
+        has_embedded_gps=True,
+        embedded_gps_format="gpmd",
+        embedded_gps_start_time=datetime(2026, 6, 5, 14, 37, 28, tzinfo=timezone.utc),
+    )
+    external_track = GpxTrackIndex(
+        [
+            GpxPoint(datetime(2026, 6, 5, 14, 37, 28, tzinfo=timezone.utc), 51.1, 13.5, 100.0),
+            GpxPoint(datetime(2026, 6, 5, 14, 37, 38, tzinfo=timezone.utc), 51.2, 13.6, 101.0),
+        ]
+    )
+
+    resolved = resolve_frame_time(
+        10.0,
+        video,
+        external_track,
+        SYNC_MODE_OFFSET,
+        offset_seconds=0.0,
+    )
+
+    assert resolved.resolved_timestamp == datetime(2026, 6, 5, 14, 37, 38, tzinfo=timezone.utc)
+    assert resolved.gpx_point.latitude == 51.2
+    assert resolved.gpx_point.longitude == 13.6
+
+
 def test_rebase_gps_points_aligns_embedded_track_to_video_start() -> None:
     points = [
         GpxPoint(datetime(2025, 4, 3, 16, 0, 14, 99000, tzinfo=timezone.utc), 49.08, 9.19, 196.0),

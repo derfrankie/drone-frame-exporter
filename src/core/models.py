@@ -22,6 +22,7 @@ class VideoMetadata:
     color_space: str | None = None
     has_embedded_gps: bool = False
     embedded_gps_format: str | None = None
+    embedded_gps_start_time: datetime | None = None
 
 
 @dataclass(slots=True)
