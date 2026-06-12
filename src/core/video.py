@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
+from core.dng import EXPERIMENTAL_DNG_FORMAT, export_linear_dng_from_tiff
 from core.errors import FrameExtractionError, VideoInspectionError
 from core.gpx import GpxTrackIndex
 from core.models import GpxPoint, VideoMetadata
@@ -70,6 +72,21 @@ def extract_frame(
     quality: int = 10,
     output_format: str = "jpg",
 ) -> None:
+    output_format = output_format.lower()
+    if output_format == EXPERIMENTAL_DNG_FORMAT:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".dnglab-", dir=output_path.parent) as temp_dir:
+            tiff_path = Path(temp_dir) / f"{output_path.stem}.tiff"
+            extract_frame(
+                video_path=video_path,
+                frame_seconds=frame_seconds,
+                output_path=tiff_path,
+                quality=quality,
+                output_format="tiff",
+            )
+            export_linear_dng_from_tiff(tiff_path, output_path)
+        return
+
     ffmpeg = require_tool("ffmpeg")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     command = [ffmpeg, "-y", "-ss", f"{frame_seconds:.3f}", "-i", str(video_path), "-frames:v", "1"]

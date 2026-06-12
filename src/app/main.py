@@ -21,7 +21,7 @@ from core.sync import (
 )
 from core.video import apply_embedded_gps_start_time, inspect_video, is_wide_gamut_source, load_embedded_gps_track
 
-app = typer.Typer(help="Extract JPG frames from local drone videos and sync them with GPX/FIT tracks.")
+app = typer.Typer(help="Extract frames from local drone videos and sync them with GPX/FIT tracks.")
 console = Console()
 
 
@@ -95,7 +95,7 @@ def export_command(
         None, help="ISO-8601 timestamp for relative-start mode, for example 2025-06-01T08:30:00Z."
     ),
     jpg_quality: int = typer.Option(10, min=2, max=31, help="Lower means better quality in ffmpeg."),
-    export_format: str = typer.Option("jpg", help="jpg or tiff"),
+    export_format: str = typer.Option("jpg", help="jpg, tiff, or experimental dng"),
     manifest_format: str = typer.Option("json", help="json or csv"),
 ) -> None:
     """Export selected frames, write EXIF, and generate a manifest."""

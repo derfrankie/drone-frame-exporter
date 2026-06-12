@@ -271,7 +271,7 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.manifest_combo = QComboBox()
         self.manifest_combo.addItems(["json", "csv"])
         self.export_format_combo = QComboBox()
-        self.export_format_combo.addItems(["jpg", "tiff"])
+        self.export_format_combo.addItems(["jpg", "tiff", "dng"])
         self.filename_middle_edit = QLineEdit()
         self.filename_middle_edit.setPlaceholderText("tour / bestshot / hero")
         self.export_button = QPushButton("Export Photos")

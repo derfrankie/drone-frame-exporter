@@ -65,6 +65,14 @@ def test_build_output_filename_supports_tiff_extension() -> None:
     )
 
 
+def test_build_output_filename_supports_dng_extension() -> None:
+    timestamp = datetime(2025, 6, 1, 8, 30, 0, tzinfo=timezone.utc)
+    assert (
+        build_output_filename("HOVER_20250611_1749636341404", timestamp, "hero", extension="dng")
+        == "HOVER_20250611_1749636341404_hero_2025-06-01_08-30-00.dng"
+    )
+
+
 def test_export_record_allows_missing_gpx_metadata() -> None:
     record = ExportedFrameRecord(
         source_video="video.mp4",

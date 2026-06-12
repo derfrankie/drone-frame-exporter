@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+from core.errors import FrameExtractionError
+from core.utils import require_tool
+
+EXPERIMENTAL_DNG_FORMAT = "dng"
+
+
+def export_linear_dng_from_tiff(tiff_path: Path, output_path: Path) -> None:
+    dnglab = require_tool("dnglab")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    command = _build_makedng_command(dnglab, tiff_path, output_path)
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise FrameExtractionError(
+            result.stderr.strip() or f"dnglab failed to export DNG: {output_path}"
+        )
+
+
+def _build_makedng_command(dnglab: str, tiff_path: Path, output_path: Path) -> list[str]:
+    return [
+        dnglab,
+        "makedng",
+        "--input",
+        str(tiff_path),
+        "--output",
+        str(output_path),
+        "--dng-backward-version",
+        "1.4",
+        "--colorimetric-reference",
+        "scene",
+        "--unique-camera-model",
+        "Hover Frame Extractor Linear RGB",
+        "--make",
+        "Hover Frame Extractor",
+        "--model",
+        "Video Frame",
+        "--matrix1",
+        "XYZ_sRGB_D65",
+        "--illuminant1",
+        "D65",
+        "-f",
+    ]
