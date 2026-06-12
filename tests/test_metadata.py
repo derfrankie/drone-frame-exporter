@@ -1,4 +1,4 @@
-from core.camera import GOPRO_HERO13_METADATA, HOVER_X1_PROMAX_METADATA
+from core.camera import GOPRO_HERO13_METADATA, HOVER_PRO_MAX_METADATA, HOVER_X1_METADATA
 from core.metadata import _camera_metadata_args
 
 
@@ -13,11 +13,19 @@ def test_camera_metadata_args_include_gopro_fields() -> None:
     assert "-FocalLengthIn35mmFormat=16" in args
 
 
-def test_camera_metadata_args_include_hover_fields() -> None:
-    args = _camera_metadata_args(HOVER_X1_PROMAX_METADATA)
+def test_camera_metadata_args_include_hover_pro_max_fields() -> None:
+    args = _camera_metadata_args(HOVER_PRO_MAX_METADATA)
 
     assert "-Make=HOVERAir" in args
-    assert "-Model=Hoxer PRO Max" in args
-    assert "-UniqueCameraModel=HOVERAir Hoxer PRO Max" in args
+    assert "-Model=Hover Pro Max" in args
+    assert "-UniqueCameraModel=HOVERAir Hover Pro Max" in args
     assert "-LensModel=16mm wide-angle" in args
     assert "-FocalLengthIn35mmFormat=16" in args
+
+
+def test_camera_metadata_args_include_hover_x1_fields() -> None:
+    args = _camera_metadata_args(HOVER_X1_METADATA)
+
+    assert "-Make=HOVERAir" in args
+    assert "-Model=X1" in args
+    assert "-UniqueCameraModel=HOVERAir X1" in args

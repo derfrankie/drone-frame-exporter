@@ -25,16 +25,24 @@ GOPRO_HERO13_METADATA = CameraMetadata(
     focal_length_35mm=16,
 )
 
-HOVER_X1_PROMAX_METADATA = CameraMetadata(
+HOVER_PRO_MAX_METADATA = CameraMetadata(
     make="HOVERAir",
-    model="Hoxer PRO Max",
-    unique_camera_model="HOVERAir Hoxer PRO Max",
+    model="Hover Pro Max",
+    unique_camera_model="HOVERAir Hover Pro Max",
     lens_model="16mm wide-angle",
     focal_length_35mm=16,
 )
 
+HOVER_X1_METADATA = CameraMetadata(
+    make="HOVERAir",
+    model="X1",
+    unique_camera_model="HOVERAir X1",
+)
+
 
 def detect_camera_metadata(video_metadata: VideoMetadata) -> CameraMetadata | None:
+    if _looks_like_hover_media_path(video_metadata.path):
+        return _hover_metadata_for_resolution(video_metadata.width, video_metadata.height)
     return detect_camera_metadata_from_path(video_metadata.path)
 
 
@@ -43,13 +51,29 @@ def detect_camera_metadata_from_path(path: Path) -> CameraMetadata | None:
     stem = path.stem.upper()
     parent_parts = {part.upper() for part in path.parts}
 
-    if stem.startswith("HOVER_") or "X1PROMAX" in stem or "X1_PROMAX" in stem:
-        return HOVER_X1_PROMAX_METADATA
+    if _looks_like_hover_media_name(stem):
+        return HOVER_PRO_MAX_METADATA
 
     if "GOPRO" in parent_parts or _looks_like_gopro_media_name(name):
         return GOPRO_HERO13_METADATA
 
     return None
+
+
+def _hover_metadata_for_resolution(width: int | None, height: int | None) -> CameraMetadata:
+    if width is None or height is None:
+        return HOVER_PRO_MAX_METADATA
+    if max(width, height) > 2704:
+        return HOVER_PRO_MAX_METADATA
+    return HOVER_X1_METADATA
+
+
+def _looks_like_hover_media_path(path: Path) -> bool:
+    return _looks_like_hover_media_name(path.stem.upper())
+
+
+def _looks_like_hover_media_name(stem: str) -> bool:
+    return stem.startswith("HOVER_") or "X1PROMAX" in stem or "X1_PROMAX" in stem
 
 
 def _looks_like_gopro_media_name(name: str) -> bool:
