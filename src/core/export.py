@@ -5,6 +5,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from core.camera import detect_camera_metadata
 from core.gpx import GpxTrackIndex
 from core.metadata import write_image_metadata
 from core.models import ExportFrameRequest, ExportedFrameRecord, VideoMetadata
@@ -32,6 +33,7 @@ def export_frames(
     if not frames:
         raise ValueError("At least one frame selection is required.")
 
+    camera_metadata = detect_camera_metadata(video_metadata)
     records: list[ExportedFrameRecord] = []
     used_paths: set[Path] = set()
     for frame_request in frames:
@@ -62,7 +64,7 @@ def export_frames(
             output_format=export_format,
         )
         export_timestamp = _apply_export_shift(resolved.resolved_timestamp, shift_hours)
-        write_image_metadata(output_path, export_timestamp, resolved.gpx_point)
+        write_image_metadata(output_path, export_timestamp, resolved.gpx_point, camera_metadata)
         records.append(_record_from_export(video_metadata, output_path, resolved, export_shift_hours=shift_hours))
 
     manifest_path = write_manifest(
