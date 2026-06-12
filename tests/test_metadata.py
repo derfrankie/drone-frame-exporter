@@ -20,6 +20,7 @@ def test_camera_metadata_args_include_hover_pro_max_fields() -> None:
     assert "-Model=Hover Pro Max" in args
     assert "-UniqueCameraModel=HOVERAir Hover Pro Max" in args
     assert "-LensModel=16mm wide-angle" in args
+    assert "-FocalLength=4.6" in args
     assert "-FocalLengthIn35mmFormat=16" in args
 
 

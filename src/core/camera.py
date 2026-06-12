@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,11 +26,19 @@ GOPRO_HERO13_METADATA = CameraMetadata(
     focal_length_35mm=16,
 )
 
+HOVER_PRO_MAX_SENSOR_DIAGONAL_MM = 16.0 / 1.3
+HOVER_PRO_MAX_DIAGONAL_FOV_DEGREES = 107.0
+
 HOVER_PRO_MAX_METADATA = CameraMetadata(
     make="HOVERAir",
     model="Hover Pro Max",
     unique_camera_model="HOVERAir Hover Pro Max",
     lens_model="16mm wide-angle",
+    focal_length_mm=round(
+        HOVER_PRO_MAX_SENSOR_DIAGONAL_MM
+        / (2 * math.tan(math.radians(HOVER_PRO_MAX_DIAGONAL_FOV_DEGREES / 2))),
+        1,
+    ),
     focal_length_35mm=16,
 )
 
