@@ -39,6 +39,7 @@ from core.errors import DroneFrameExtractorError
 from core.export import export_frames, load_exported_frame_seconds
 from core.gpx import GpxTrackIndex, load_track
 from core.models import ExportFrameRequest, VideoMetadata
+from core.project_state import VideoProjectState, load_video_project_state, save_video_project_state
 from core.sync import (
     REFERENCE_GPX_FIRST,
     REFERENCE_VIDEO_FIRST,
@@ -87,6 +88,7 @@ class DroneFrameExtractorWindow(QMainWindow):
         self._auto_embedded_offset_applied = False
         self._relative_start_override_utc: datetime | None = None
         self._loaded_manifest_frames_video: Path | None = None
+        self._restoring_project_state = False
         self._map_sync_timer = QTimer(self)
         self._map_sync_timer.setSingleShot(True)
         self._map_sync_timer.timeout.connect(self._sync_map_state)
@@ -417,6 +419,9 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.offset_spin.valueChanged.connect(self._refresh_from_sync_change)
         self.shift_hours_combo.currentIndexChanged.connect(self._refresh_from_sync_change)
         self.start_time_edit.dateTimeChanged.connect(self._on_relative_start_changed)
+        self.export_format_combo.currentTextChanged.connect(lambda _value: self._persist_project_state_if_ready())
+        self.manifest_combo.currentTextChanged.connect(lambda _value: self._persist_project_state_if_ready())
+        self.filename_middle_edit.textChanged.connect(lambda _value: self._persist_project_state_if_ready())
         self.sync_help_button.clicked.connect(self._show_sync_help)
         self.export_button.clicked.connect(self._export_selected_frames)
         self.gpx_scrub_slider.valueChanged.connect(self._on_gpx_scrub_changed)
@@ -489,6 +494,7 @@ class DroneFrameExtractorWindow(QMainWindow):
             self.output_edit.setText(path)
             self.settings.setValue("last_output_dir", path)
             self._loaded_manifest_frames_video = None
+            self._persist_project_state_if_ready()
             self._restore_exported_markers_for_current_video()
 
     def _load_video(self, path: Path) -> None:
@@ -508,7 +514,7 @@ class DroneFrameExtractorWindow(QMainWindow):
             QApplication.restoreOverrideCursor()
         self.video_path_edit.setText(str(path))
         self._refresh_video_nav_buttons()
-        preferred_export_format = "tiff" if is_wide_gamut_source(self.video_metadata) else "jpg"
+        preferred_export_format = "dng" if is_wide_gamut_source(self.video_metadata) else "jpg"
         export_index = self.export_format_combo.findText(preferred_export_format)
         if export_index >= 0:
             self.export_format_combo.setCurrentIndex(export_index)
@@ -522,7 +528,8 @@ class DroneFrameExtractorWindow(QMainWindow):
             self._try_load_embedded_gpx(path)
         else:
             self._load_embedded_start_time_for_sync(path)
-        self._restore_exported_markers_for_current_video()
+        if not self._restore_project_state_for_current_video():
+            self._restore_exported_markers_for_current_video()
         self._refresh_current_info()
 
     def _load_gpx(self, path: Path) -> None:
@@ -538,6 +545,7 @@ class DroneFrameExtractorWindow(QMainWindow):
             QApplication.restoreOverrideCursor()
         self.gpx_path_edit.setText(str(path))
         self._load_track_index(self.gpx_index, source="external", status_label=f"Loaded track: {path.name}")
+        self._persist_project_state_if_ready()
 
     def _load_track_index(self, track_index: GpxTrackIndex, source: str, status_label: str) -> None:
         self.gpx_index = track_index
@@ -730,6 +738,7 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.marker_entries.append(MarkerEntry(frame_seconds=frame_seconds))
         self.marker_entries.sort(key=lambda entry: entry.frame_seconds)
         self._refresh_marker_list()
+        self._persist_project_state_if_ready()
         self.statusBar().showMessage(f"Added photo marker at {frame_seconds:.3f}s")
 
     def _remove_selected_marker(self) -> None:
@@ -738,6 +747,7 @@ class DroneFrameExtractorWindow(QMainWindow):
             return
         self.marker_entries.pop(current_row)
         self._refresh_marker_list()
+        self._persist_project_state_if_ready()
 
     def _jump_to_selected_marker(self) -> None:
         current_row = self.marker_list.currentRow()
@@ -784,6 +794,7 @@ class DroneFrameExtractorWindow(QMainWindow):
     def _refresh_from_sync_change(self) -> None:
         self._refresh_current_info()
         self._refresh_track_view()
+        self._persist_project_state_if_ready()
 
     def _refresh_position_label(self, position_ms: int, duration_ms: int) -> None:
         self.position_label.setText(
@@ -812,7 +823,7 @@ class DroneFrameExtractorWindow(QMainWindow):
                     "Detected source: wide gamut / HDR-like",
                     f"Codec: {self.video_metadata.codec_name or 'unknown'}",
                     f"Primaries/Transfer: {self.video_metadata.color_primaries or 'unknown'} / {self.video_metadata.color_transfer or 'unknown'}",
-                    "Suggested export format: tiff",
+                    "Suggested export format: dng",
                 ]
             )
 
@@ -918,6 +929,11 @@ class DroneFrameExtractorWindow(QMainWindow):
             return self.offset_spin.value()
         return None
 
+    def _project_offset_seconds(self) -> float | None:
+        if self.sync_mode_combo.currentText() == SYNC_MODE_ABSOLUTE_VIDEO:
+            return None
+        return self.offset_spin.value()
+
     def _relative_start_datetime(self) -> datetime | None:
         if self.sync_mode_combo.currentText() == SYNC_MODE_RELATIVE_START:
             if self._relative_start_override_utc is not None:
@@ -928,6 +944,112 @@ class DroneFrameExtractorWindow(QMainWindow):
     def _on_relative_start_changed(self, _value) -> None:
         self._relative_start_override_utc = None
         self._refresh_from_sync_change()
+
+    def _persist_project_state_if_ready(self) -> None:
+        if self._restoring_project_state or self.video_metadata is None:
+            return
+        if not self.marker_entries and load_video_project_state(self.video_metadata.path) is None:
+            return
+
+        state = VideoProjectState(
+            video_path=str(self.video_metadata.path),
+            frame_seconds=[entry.frame_seconds for entry in self.marker_entries],
+            gpx_path=self._project_gpx_path(),
+            gpx_source=self._gpx_source,
+            sync_mode=self.sync_mode_combo.currentText(),
+            reference_mode=self._selected_reference_mode(),
+            offset_seconds=self._project_offset_seconds(),
+            relative_start_time=(
+                self._relative_start_datetime().isoformat()
+                if self.sync_mode_combo.currentText() == SYNC_MODE_RELATIVE_START
+                and self._relative_start_datetime() is not None
+                else None
+            ),
+            shift_hours=self._selected_shift_hours(),
+            output_dir=str(self.output_dir) if self.output_dir is not None else None,
+            export_format=self.export_format_combo.currentText(),
+            manifest_format=self.manifest_combo.currentText(),
+            filename_middle=self.filename_middle_edit.text(),
+        )
+        try:
+            save_video_project_state(self.video_metadata.path, state)
+        except OSError as exc:
+            self.statusBar().showMessage(f"Could not save folder manifest: {exc}")
+
+    def _project_gpx_path(self) -> str | None:
+        if self._gpx_source != "external":
+            return None
+        path = self.gpx_path_edit.text().strip()
+        return path or None
+
+    def _restore_project_state_for_current_video(self) -> bool:
+        if self.video_metadata is None:
+            return False
+        state = load_video_project_state(self.video_metadata.path)
+        if state is None:
+            return False
+
+        self._restoring_project_state = True
+        try:
+            self._apply_project_state(state)
+        finally:
+            self._restoring_project_state = False
+        self._refresh_marker_list()
+        self.statusBar().showMessage(
+            f"Restored {len(self.marker_entries)} saved photo markers for {self.video_metadata.path.name}"
+        )
+        return True
+
+    def _apply_project_state(self, state: VideoProjectState) -> None:
+        self.marker_entries = [MarkerEntry(frame_seconds=frame_seconds) for frame_seconds in state.frame_seconds]
+        self._loaded_manifest_frames_video = self.video_metadata.path if self.video_metadata is not None else None
+
+        if state.output_dir:
+            self.output_dir = Path(state.output_dir)
+            self.output_edit.setText(state.output_dir)
+
+        self._set_combo_text(self.export_format_combo, state.export_format)
+        self._set_combo_text(self.manifest_combo, state.manifest_format)
+        self.filename_middle_edit.setText(state.filename_middle)
+
+        self._set_combo_text(self.sync_mode_combo, state.sync_mode)
+        self._set_reference_mode(state.reference_mode)
+        self.offset_spin.setValue(state.offset_seconds or 0.0)
+        self._set_shift_hours(state.shift_hours)
+        if state.relative_start_time:
+            try:
+                relative_start_time = datetime.fromisoformat(state.relative_start_time)
+            except ValueError:
+                relative_start_time = None
+            if relative_start_time is not None:
+                local_display_time = relative_start_time.astimezone().replace(tzinfo=None)
+                with QSignalBlocker(self.start_time_edit):
+                    self.start_time_edit.setDateTime(QDateTime(local_display_time))
+                self._relative_start_override_utc = relative_start_time
+
+        if state.gpx_source == "external" and state.gpx_path:
+            gpx_path = Path(state.gpx_path)
+            if gpx_path.exists():
+                self._load_gpx(gpx_path)
+        elif state.gpx_source == "embedded" and self.video_metadata is not None:
+            self._try_load_embedded_gpx(self.video_metadata.path)
+
+    @staticmethod
+    def _set_combo_text(combo: QComboBox, value: str) -> None:
+        index = combo.findText(value)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+
+    def _set_reference_mode(self, value: str) -> None:
+        index = self.reference_mode_combo.findData(value)
+        if index >= 0:
+            self.reference_mode_combo.setCurrentIndex(index)
+
+    def _set_shift_hours(self, value: float) -> None:
+        for index in range(self.shift_hours_combo.count()):
+            if float(self.shift_hours_combo.itemData(index) or 0.0) == value:
+                self.shift_hours_combo.setCurrentIndex(index)
+                return
 
     def _on_gpx_scrub_changed(self, index: int) -> None:
         self._gpx_scrub_index = index
