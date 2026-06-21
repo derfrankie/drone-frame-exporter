@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tempfile
 from datetime import datetime
 from pathlib import Path
 
 from core.dng import EXPERIMENTAL_DNG_FORMAT, export_linear_dng_from_tiff
-from core.errors import FrameExtractionError, VideoInspectionError
+from core.errors import FrameExtractionError, ToolMissingError, VideoInspectionError
 from core.gpx import GpxTrackIndex
 from core.models import GpxPoint, VideoMetadata
 from core.utils import ensure_utc, ensure_utc_assuming_local, require_tool
@@ -84,7 +85,11 @@ def extract_frame(
                 quality=quality,
                 output_format="tiff",
             )
-            export_linear_dng_from_tiff(tiff_path, output_path)
+            export_linear_dng_from_tiff(
+                tiff_path,
+                output_path,
+                as_shot_neutral=read_gopro_as_shot_neutral(video_path, frame_seconds),
+            )
         return
 
     ffmpeg = require_tool("ffmpeg")
@@ -313,3 +318,67 @@ def is_wide_gamut_source(video_metadata: VideoMetadata) -> bool:
         or "bt2020" in primaries
         or transfer in {"arib-std-b67", "hlg", "smpte2084"}
     )
+
+
+def read_gopro_as_shot_neutral(
+    video_path: Path,
+    frame_seconds: float,
+) -> tuple[float, float, float] | None:
+    try:
+        exiftool = require_tool("exiftool")
+    except ToolMissingError:
+        return None
+
+    result = subprocess.run(
+        [
+            exiftool,
+            "-m",
+            "-b",
+            "-api",
+            "LargeFileSupport=1",
+            "-ee",
+            "-WhiteBalanceRGB",
+            str(video_path),
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0 or not result.stdout:
+        return None
+
+    wb_gains = _parse_gopro_white_balance_rgb_payload(result.stdout)
+    if not wb_gains:
+        return None
+    selected = _select_timed_value(wb_gains, frame_seconds, sample_rate_hz=10.0)
+    return _derive_as_shot_neutral(selected)
+
+
+def _parse_gopro_white_balance_rgb_payload(payload: bytes) -> list[tuple[float, float, float]]:
+    text = payload.decode("ascii", errors="ignore")
+    values = [float(match.group(0)) for match in re.finditer(r"-?\d+(?:\.\d+)?", text)]
+    triples: list[tuple[float, float, float]] = []
+    for index in range(0, len(values) - 2, 3):
+        triple = (values[index], values[index + 1], values[index + 2])
+        if all(0.0 < channel <= 16.0 for channel in triple):
+            triples.append(triple)
+    return triples
+
+
+def _select_timed_value(
+    values: list[tuple[float, float, float]],
+    frame_seconds: float,
+    sample_rate_hz: float,
+) -> tuple[float, float, float]:
+    if len(values) == 1:
+        return values[0]
+    index = round(max(frame_seconds, 0.0) * sample_rate_hz)
+    return values[min(index, len(values) - 1)]
+
+
+def _derive_as_shot_neutral(
+    white_balance_rgb: tuple[float, float, float],
+) -> tuple[float, float, float] | None:
+    red, green, blue = white_balance_rgb
+    if red <= 0.0 or green <= 0.0 or blue <= 0.0:
+        return None
+    return (green / red, 1.0, green / blue)

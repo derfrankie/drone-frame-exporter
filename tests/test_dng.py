@@ -27,6 +27,19 @@ def test_build_makedng_command_uses_linear_dng_metadata() -> None:
     assert "XYZ_sRGB_D65" in command
     assert "--linearization" in command
     assert "16bit_sRGB_invert" in command
+    assert "--wb" not in command
+
+
+def test_build_makedng_command_writes_as_shot_white_balance() -> None:
+    command = _build_makedng_command(
+        "/usr/local/bin/dnglab",
+        Path("frame.tiff"),
+        Path("frame.dng"),
+        as_shot_neutral=(0.445217, 1.0, 0.719101),
+    )
+
+    assert "--wb" in command
+    assert command[command.index("--wb") + 1] == "0.445217,1,0.719101"
 
 
 def test_export_linear_dng_from_tiff_wraps_dnglab_failure(tmp_path, monkeypatch) -> None:

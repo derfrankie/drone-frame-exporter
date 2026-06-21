@@ -9,10 +9,14 @@ from core.utils import require_tool
 EXPERIMENTAL_DNG_FORMAT = "dng"
 
 
-def export_linear_dng_from_tiff(tiff_path: Path, output_path: Path) -> None:
+def export_linear_dng_from_tiff(
+    tiff_path: Path,
+    output_path: Path,
+    as_shot_neutral: tuple[float, float, float] | None = None,
+) -> None:
     dnglab = require_tool("dnglab")
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    command = _build_makedng_command(dnglab, tiff_path, output_path)
+    command = _build_makedng_command(dnglab, tiff_path, output_path, as_shot_neutral)
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise FrameExtractionError(
@@ -20,8 +24,13 @@ def export_linear_dng_from_tiff(tiff_path: Path, output_path: Path) -> None:
         )
 
 
-def _build_makedng_command(dnglab: str, tiff_path: Path, output_path: Path) -> list[str]:
-    return [
+def _build_makedng_command(
+    dnglab: str,
+    tiff_path: Path,
+    output_path: Path,
+    as_shot_neutral: tuple[float, float, float] | None = None,
+) -> list[str]:
+    command = [
         dnglab,
         "makedng",
         "--input",
@@ -44,5 +53,12 @@ def _build_makedng_command(dnglab: str, tiff_path: Path, output_path: Path) -> l
         "D65",
         "--linearization",
         "16bit_sRGB_invert",
-        "-f",
     ]
+    if as_shot_neutral is not None:
+        command.extend(["--wb", _format_white_balance(as_shot_neutral)])
+    command.append("-f")
+    return command
+
+
+def _format_white_balance(as_shot_neutral: tuple[float, float, float]) -> str:
+    return ",".join(f"{channel:.6g}" for channel in as_shot_neutral)

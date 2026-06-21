@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from core.gpx import GpxTrackIndex
 from core.models import GpxPoint, VideoMetadata
 from core.sync import (
@@ -11,10 +13,13 @@ from core.sync import (
     resolve_frame_time,
 )
 from core.video import (
+    _derive_as_shot_neutral,
     _parse_creation_time,
     _parse_embedded_gps_lines,
     _parse_embedded_gps_points,
+    _parse_gopro_white_balance_rgb_payload,
     _rebase_gps_points,
+    _select_timed_value,
     is_wide_gamut_source,
 )
 
@@ -190,6 +195,23 @@ def test_wide_gamut_detection_prefers_tiff_like_workflow() -> None:
         color_space="bt2020nc",
     )
     assert is_wide_gamut_source(video) is True
+
+
+def test_gopro_white_balance_payload_maps_to_as_shot_neutral() -> None:
+    gains = _parse_gopro_white_balance_rgb_payload(
+        b"2.24609375 1 1.390625 2.0 1 1.25"
+    )
+
+    assert gains == [(2.24609375, 1.0, 1.390625), (2.0, 1.0, 1.25)]
+    neutral = _derive_as_shot_neutral(gains[0])
+    assert neutral == pytest.approx((0.4452173913, 1.0, 0.7191011236))
+
+
+def test_select_timed_white_balance_uses_nearest_10hz_sample() -> None:
+    samples = [(1.0, 1.0, 1.0), (2.0, 1.0, 1.0), (3.0, 1.0, 1.0)]
+
+    assert _select_timed_value(samples, 0.12, sample_rate_hz=10.0) == (2.0, 1.0, 1.0)
+    assert _select_timed_value(samples, 99.0, sample_rate_hz=10.0) == (3.0, 1.0, 1.0)
 
 
 def test_offset_mode_without_gpx_uses_video_timestamp_only() -> None:
