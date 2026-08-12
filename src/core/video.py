@@ -4,7 +4,7 @@ import json
 import re
 import subprocess
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from core.dng import EXPERIMENTAL_DNG_FORMAT, export_linear_dng_from_tiff
@@ -12,6 +12,12 @@ from core.errors import FrameExtractionError, ToolMissingError, VideoInspectionE
 from core.gpx import GpxTrackIndex
 from core.models import GpxPoint, VideoMetadata
 from core.utils import ensure_utc, ensure_utc_assuming_local, require_tool
+
+
+# GoPro telemetry normally begins within a few minutes of the container creation
+# time.  A wider window keeps this tolerant of cameras that write the creation
+# time at the end of a long recording, while rejecting stale/corrupt GPS dates.
+_EMBEDDED_GPS_MAX_CREATION_TIME_DELTA = timedelta(days=1)
 
 
 def inspect_video(video_path: Path) -> VideoMetadata:
@@ -204,8 +210,16 @@ def load_embedded_gps_track(
 
 
 def apply_embedded_gps_start_time(video_metadata: VideoMetadata, gps_track: GpxTrackIndex | None) -> None:
-    if gps_track is not None:
-        video_metadata.embedded_gps_start_time = gps_track.start_time
+    if gps_track is None:
+        return
+
+    embedded_start = gps_track.start_time
+    if video_metadata.creation_time is not None:
+        creation_time = ensure_utc_assuming_local(video_metadata.creation_time)
+        if abs(embedded_start - creation_time) > _EMBEDDED_GPS_MAX_CREATION_TIME_DELTA:
+            return
+
+    video_metadata.embedded_gps_start_time = embedded_start
 
 
 def _parse_embedded_gps_points(payload: list[dict]) -> list[GpxPoint]:

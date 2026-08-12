@@ -526,8 +526,6 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.statusBar().showMessage(f"Loaded video metadata: {path.name}  |  preparing first frame…")
         if self._gpx_source != "external":
             self._try_load_embedded_gpx(path)
-        else:
-            self._load_embedded_start_time_for_sync(path)
         if not self._restore_project_state_for_current_video():
             self._restore_exported_markers_for_current_video()
         self._refresh_current_info()
@@ -543,6 +541,10 @@ class DroneFrameExtractorWindow(QMainWindow):
             return
         finally:
             QApplication.restoreOverrideCursor()
+        # An explicitly selected track is authoritative.  Do not let stale or
+        # corrupt GoPro telemetry affect its time mapping.
+        if self.video_metadata is not None:
+            self.video_metadata.embedded_gps_start_time = None
         self.gpx_path_edit.setText(str(path))
         self._load_track_index(self.gpx_index, source="external", status_label=f"Loaded track: {path.name}")
         self._persist_project_state_if_ready()
@@ -646,15 +648,6 @@ class DroneFrameExtractorWindow(QMainWindow):
             source="embedded",
             status_label=f"Loaded embedded GPS track from {video_path.name}",
         )
-
-    def _load_embedded_start_time_for_sync(self, video_path: Path) -> None:
-        if self.video_metadata is None or not self.video_metadata.has_embedded_gps:
-            return
-        try:
-            embedded_track = load_embedded_gps_track(video_path)
-        except DroneFrameExtractorError:
-            return
-        apply_embedded_gps_start_time(self.video_metadata, embedded_track)
 
     def _on_duration_changed(self, duration_ms: int) -> None:
         with QSignalBlocker(self.position_slider):

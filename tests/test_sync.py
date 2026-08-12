@@ -13,6 +13,7 @@ from core.sync import (
     resolve_frame_time,
 )
 from core.video import (
+    apply_embedded_gps_start_time,
     _derive_as_shot_neutral,
     _parse_creation_time,
     _parse_embedded_gps_lines,
@@ -22,6 +23,7 @@ from core.video import (
     _select_timed_value,
     is_wide_gamut_source,
 )
+from app.main import _load_track_for_video_sync
 
 
 def test_manual_offset_uses_video_creation_time_when_available() -> None:
@@ -326,6 +328,50 @@ def test_embedded_gps_start_time_is_used_as_video_frame_zero() -> None:
     assert resolved.resolved_timestamp == datetime(2026, 6, 5, 14, 37, 38, tzinfo=timezone.utc)
     assert resolved.gpx_point.latitude == 51.2
     assert resolved.gpx_point.longitude == 13.6
+
+
+def test_stale_embedded_gps_time_does_not_override_video_creation_time() -> None:
+    video = VideoMetadata(
+        path=Path("GX011416.MP4"),
+        duration_seconds=22.2,
+        width=5312,
+        height=4648,
+        fps=29.97,
+        creation_time=datetime(2026, 8, 6, 7, 32, 33, tzinfo=timezone.utc),
+        raw_format_name="mov,mp4",
+        has_embedded_gps=True,
+    )
+    stale_embedded_track = GpxTrackIndex(
+        [GpxPoint(datetime(2021, 3, 7, 0, 0, 3, 800000, tzinfo=timezone.utc), 50.0, 12.0)]
+    )
+
+    apply_embedded_gps_start_time(video, stale_embedded_track)
+
+    assert video.embedded_gps_start_time is None
+
+
+def test_external_track_does_not_load_embedded_gps_time(tmp_path: Path, monkeypatch) -> None:
+    video = VideoMetadata(
+        path=Path("GX011416.MP4"),
+        duration_seconds=22.2,
+        width=5312,
+        height=4648,
+        fps=29.97,
+        creation_time=datetime(2026, 8, 6, 7, 32, 33, tzinfo=timezone.utc),
+        raw_format_name="mov,mp4",
+        has_embedded_gps=True,
+    )
+    external_track_path = tmp_path / "ride.gpx"
+    external_track_path.write_text(
+        """<?xml version=\"1.0\"?><gpx version=\"1.1\" creator=\"test\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg><trkpt lat=\"50\" lon=\"12\"><time>2026-08-06T07:14:35Z</time></trkpt></trkseg></trk></gpx>"""
+    )
+
+    monkeypatch.setattr("app.main.load_embedded_gps_track", lambda _: pytest.fail("must not read embedded GPS"))
+
+    track = _load_track_for_video_sync(video.path, video, external_track_path)
+
+    assert track.start_time == datetime(2026, 8, 6, 7, 14, 35, tzinfo=timezone.utc)
+    assert video.embedded_gps_start_time is None
 
 
 def test_rebase_gps_points_aligns_embedded_track_to_video_start() -> None:

@@ -173,7 +173,6 @@ def preview_map_command(
     """Create a local HTML preview that places the video and selected frames on the track."""
     try:
         video_metadata = inspect_video(video)
-        _load_embedded_start_time_for_sync(video, video_metadata)
         gpx_index = load_track(gpx)
         relative_start_time = _parse_iso_datetime(start_time) if start_time else None
         frame_values = _parse_frame_values(times=times, frame=None) if times else []
@@ -276,21 +275,10 @@ def _load_track_for_video_sync(
     gpx: Path | None,
 ):
     if gpx is not None:
-        _load_embedded_start_time_for_sync(video, video_metadata)
         return load_track(gpx)
     embedded_track = load_embedded_gps_track(video)
     apply_embedded_gps_start_time(video_metadata, embedded_track)
     return embedded_track
-
-
-def _load_embedded_start_time_for_sync(video: Path, video_metadata) -> None:
-    if not video_metadata.has_embedded_gps:
-        return
-    try:
-        embedded_track = load_embedded_gps_track(video)
-    except DroneFrameExtractorError:
-        return
-    apply_embedded_gps_start_time(video_metadata, embedded_track)
 
 
 def main() -> None:
