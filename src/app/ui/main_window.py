@@ -514,7 +514,7 @@ class DroneFrameExtractorWindow(QMainWindow):
             QApplication.restoreOverrideCursor()
         self.video_path_edit.setText(str(path))
         self._refresh_video_nav_buttons()
-        preferred_export_format = "dng" if is_wide_gamut_source(self.video_metadata) else "jpg"
+        preferred_export_format = "tiff" if is_wide_gamut_source(self.video_metadata) else "jpg"
         export_index = self.export_format_combo.findText(preferred_export_format)
         if export_index >= 0:
             self.export_format_combo.setCurrentIndex(export_index)
@@ -816,7 +816,7 @@ class DroneFrameExtractorWindow(QMainWindow):
                     "Detected source: wide gamut / HDR-like",
                     f"Codec: {self.video_metadata.codec_name or 'unknown'}",
                     f"Primaries/Transfer: {self.video_metadata.color_primaries or 'unknown'} / {self.video_metadata.color_transfer or 'unknown'}",
-                    "Suggested export format: dng",
+                    "Suggested export format: tiff",
                 ]
             )
 

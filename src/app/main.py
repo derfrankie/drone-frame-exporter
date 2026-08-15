@@ -43,7 +43,7 @@ def inspect_video_command(video: Path = typer.Option(..., exists=True, dir_okay=
     table.add_row("Bit Depth", str(metadata.bit_depth or "unknown"))
     table.add_row("Color Primaries", metadata.color_primaries or "unknown")
     table.add_row("Color Transfer", metadata.color_transfer or "unknown")
-    table.add_row("Recommended Export", "dng" if is_wide_gamut_source(metadata) else "jpg")
+    table.add_row("Recommended Export", "tiff" if is_wide_gamut_source(metadata) else "jpg")
     table.add_row("Embedded GPS", metadata.embedded_gps_format or "none")
     console.print(table)
 
