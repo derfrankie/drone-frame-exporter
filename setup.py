@@ -22,6 +22,8 @@ OPTIONS = {
         "PySide6.QtWebChannel",
         "PySide6.QtWebEngineCore",
         "PySide6.QtWebEngineWidgets",
+        "csv",
+        "statistics",
         "fitparse",
         "gpxpy",
         "rich",

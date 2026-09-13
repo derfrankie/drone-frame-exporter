@@ -37,7 +37,7 @@ from app.services.presentation import build_track_markers, build_track_samples
 from app.ui.map_panel import MapPanel
 from core.errors import DroneFrameExtractorError
 from core.export import export_frames, load_exported_frame_seconds
-from core.gpx import GpxTrackIndex, load_track
+from core.gpx import GpxTrackIndex, find_hover_track, load_track
 from core.models import ExportFrameRequest, VideoMetadata
 from core.project_state import VideoProjectState, load_video_project_state, save_video_project_state
 from core.sync import (
@@ -132,7 +132,7 @@ class DroneFrameExtractorWindow(QMainWindow):
         outer.addWidget(splitter)
         self.setCentralWidget(root)
         self.setStatusBar(QStatusBar(self))
-        self.statusBar().showMessage("Load a video and GPX/FIT track to start.")
+        self.statusBar().showMessage("Load a video and GPX/FIT/CSV track to start.")
 
         self.setStyleSheet(
             """
@@ -216,6 +216,9 @@ class DroneFrameExtractorWindow(QMainWindow):
         files_layout.addWidget(self.output_edit, 2, 1, 1, 3)
         self.output_button = QPushButton("Choose…")
         files_layout.addWidget(self.output_button, 2, 4)
+        self.auto_track_button = QPushButton("Use automatic GPS")
+        self.auto_track_button.setToolTip("Use matching Hover CSV beside the video or in Trajectory, otherwise embedded GPS.")
+        files_layout.addWidget(self.auto_track_button, 3, 1, 1, 3)
 
         sync_group = QGroupBox("Sync", widget)
         sync_form = QFormLayout(sync_group)
@@ -297,7 +300,7 @@ class DroneFrameExtractorWindow(QMainWindow):
 
         header = QLabel("Visual Frame Selection")
         header.setStyleSheet("font-size: 26px; font-weight: 600; color: #f5f8fb;")
-        subtitle = QLabel("Scrub the video, preview the current frame location on the GPX/FIT track, and mark only the still photos you want.")
+        subtitle = QLabel("Scrub the video, preview the current frame location on the GPX/FIT/CSV track, and mark only the still photos you want.")
         subtitle.setWordWrap(True)
         subtitle.setStyleSheet("color: #98a8b5;")
 
@@ -393,6 +396,7 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.previous_video_button.clicked.connect(lambda: self._load_adjacent_video(-1))
         self.next_video_button.clicked.connect(lambda: self._load_adjacent_video(1))
         self.gpx_button.clicked.connect(self._choose_gpx)
+        self.auto_track_button.clicked.connect(self._use_automatic_track)
         self.output_button.clicked.connect(self._choose_output_dir)
         self.step_back_5_button.clicked.connect(lambda: self._step_frames(-5))
         self.step_back_1_button.clicked.connect(lambda: self._step_frames(-1))
@@ -482,7 +486,7 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.next_video_button.setEnabled(can_go_next)
 
     def _choose_gpx(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Choose track", "", "Track files (*.gpx *.fit);;GPX files (*.gpx);;FIT files (*.fit);;All files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, "Choose track", "", "Track files (*.gpx *.fit *.csv);;Hover CSV (*.csv);;GPX files (*.gpx);;FIT files (*.fit);;All files (*)")
         if path:
             self.gpx_path_edit.setText(path)
             self._load_gpx(Path(path))
@@ -519,7 +523,7 @@ class DroneFrameExtractorWindow(QMainWindow):
         if export_index >= 0:
             self.export_format_combo.setCurrentIndex(export_index)
         self._reset_embedded_auto_sync_if_needed()
-        if self._gpx_source == "embedded":
+        if self._gpx_source in {"embedded", "hover-csv"}:
             self._clear_track_state(clear_gpx_field=True)
         self._pending_first_frame_seek = True
         self.player.setSource(QUrl.fromLocalFile(str(path.resolve())))
@@ -544,7 +548,7 @@ class DroneFrameExtractorWindow(QMainWindow):
         # An explicitly selected track is authoritative.  Do not let stale or
         # corrupt GoPro telemetry affect its time mapping.
         if self.video_metadata is not None:
-            self.video_metadata.embedded_gps_start_time = None
+            self.video_metadata.embedded_gps_start_time = self.gpx_index.video_start_time
         self.gpx_path_edit.setText(str(path))
         self._load_track_index(self.gpx_index, source="external", status_label=f"Loaded track: {path.name}")
         self._persist_project_state_if_ready()
@@ -612,7 +616,32 @@ class DroneFrameExtractorWindow(QMainWindow):
             self.shift_hours_combo.setCurrentIndex(zero_shift_index)
         self._auto_embedded_offset_applied = False
 
+    def _use_automatic_track(self) -> None:
+        if self.video_metadata is None:
+            return
+        self._reset_embedded_auto_sync_if_needed()
+        self._clear_track_state(clear_gpx_field=True)
+        self.video_metadata.embedded_gps_start_time = None
+        self._try_load_embedded_gpx(self.video_metadata.path)
+        if self.gpx_index is None:
+            self.statusBar().showMessage("No usable matching Hover CSV or embedded GPS found.")
+        self._refresh_current_info()
+        self._persist_project_state_if_ready()
+
     def _try_load_embedded_gpx(self, video_path: Path) -> None:
+        hover = find_hover_track(video_path)
+        if hover is not None and self.video_metadata is not None:
+            csv_path, track = hover
+            self.video_metadata.embedded_gps_start_time = track.video_start_time
+            self.gpx_path_edit.setText(str(csv_path))
+            self.sync_mode_combo.setCurrentText(SYNC_MODE_OFFSET)
+            reference_index = self.reference_mode_combo.findData(REFERENCE_VIDEO_FIRST)
+            if reference_index >= 0:
+                self.reference_mode_combo.setCurrentIndex(reference_index)
+            self.offset_spin.setValue(0.0)
+            self._auto_embedded_offset_applied = True
+            self._load_track_index(track, source="hover-csv", status_label=f"Loaded Hover GPS: {csv_path.name}")
+            return
         if self.video_metadata is None or not self.video_metadata.has_embedded_gps:
             if self._gpx_source == "embedded":
                 self._clear_track_state(clear_gpx_field=True)
@@ -1024,7 +1053,7 @@ class DroneFrameExtractorWindow(QMainWindow):
             gpx_path = Path(state.gpx_path)
             if gpx_path.exists():
                 self._load_gpx(gpx_path)
-        elif state.gpx_source == "embedded" and self.video_metadata is not None:
+        elif state.gpx_source in {"embedded", "hover-csv"} and self.video_metadata is not None:
             self._try_load_embedded_gpx(self.video_metadata.path)
 
     @staticmethod
@@ -1127,7 +1156,7 @@ class DroneFrameExtractorWindow(QMainWindow):
                 [
                     "How sync works:",
                     "",
-                    "The app starts with the video position in seconds. It converts that frame position into a real timestamp, then finds the nearest point on the loaded GPX/FIT track.",
+                    "The app starts with the video position in seconds. It converts that frame position into a real timestamp, then finds the nearest point on the loaded GPX/FIT/CSV track.",
                     "",
                     "Mode = offset:",
                     "Uses the video's GPS-derived start time when available, otherwise the embedded creation time, plus the current frame seconds, then adds Derived Offset.",
@@ -1156,7 +1185,7 @@ class DroneFrameExtractorWindow(QMainWindow):
                 [
                     "How to align with the map:",
                     "",
-                    "1. Load a video and a GPX/FIT track.",
+                    "1. Load a video and a GPX/FIT/CSV track.",
                     "2. Scrub the video to a frame where you know the real location.",
                     "3. Move the GPX Cursor on the map/slider to the matching track point.",
                     "4. Click Align Video to Track Cursor.",

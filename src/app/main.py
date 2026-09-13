@@ -10,7 +10,7 @@ from rich.table import Table
 from app.services.presentation import build_track_markers
 from core.errors import DroneFrameExtractorError
 from core.export import export_frames
-from core.gpx import load_track
+from core.gpx import find_hover_track, load_track
 from core.map_preview import write_track_preview_html
 from core.models import ExportFrameRequest
 from core.sync import (
@@ -71,7 +71,7 @@ def inspect_gpx_command(gpx: Path = typer.Option(..., exists=True, dir_okay=Fals
 @app.command("export")
 def export_command(
     video: Path = typer.Option(..., exists=True, dir_okay=False, file_okay=True),
-    gpx: Path | None = typer.Option(None, exists=True, dir_okay=False, file_okay=True, help="Optional .gpx or .fit track."),
+    gpx: Path | None = typer.Option(None, exists=True, dir_okay=False, file_okay=True, help="Optional .gpx, .fit or Hover .csv track."),
     output_dir: Path = typer.Option(..., "--out", file_okay=False, dir_okay=True),
     times: str | None = typer.Option(
         None,
@@ -153,7 +153,7 @@ def export_command(
 @app.command("preview-map")
 def preview_map_command(
     video: Path = typer.Option(..., exists=True, dir_okay=False, file_okay=True),
-    gpx: Path = typer.Option(..., exists=True, dir_okay=False, file_okay=True, help=".gpx or .fit track."),
+    gpx: Path = typer.Option(..., exists=True, dir_okay=False, file_okay=True, help=".gpx, .fit or Hover .csv track."),
     out: Path = typer.Option(..., file_okay=True, dir_okay=False),
     times: str | None = typer.Option(
         None,
@@ -205,7 +205,7 @@ def preview_map_command(
 @app.command("ui")
 def ui_command(
     video: Path | None = typer.Option(None, exists=True, dir_okay=False, file_okay=True),
-    gpx: Path | None = typer.Option(None, exists=True, dir_okay=False, file_okay=True, help="Optional .gpx or .fit track."),
+    gpx: Path | None = typer.Option(None, exists=True, dir_okay=False, file_okay=True, help="Optional .gpx, .fit or Hover .csv track."),
     out: Path | None = typer.Option(None, file_okay=False, dir_okay=True),
 ) -> None:
     """Launch the desktop UI for visual photo selection."""
@@ -275,7 +275,13 @@ def _load_track_for_video_sync(
     gpx: Path | None,
 ):
     if gpx is not None:
-        return load_track(gpx)
+        track = load_track(gpx)
+        video_metadata.embedded_gps_start_time = track.video_start_time
+        return track
+    hover = find_hover_track(video)
+    if hover is not None:
+        video_metadata.embedded_gps_start_time = hover[1].video_start_time
+        return hover[1]
     embedded_track = load_embedded_gps_track(video)
     apply_embedded_gps_start_time(video_metadata, embedded_track)
     return embedded_track

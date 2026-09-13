@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from datetime import datetime
+import csv
+import math
+from statistics import median
+from datetime import datetime, timezone
 from importlib import import_module
 from pathlib import Path
 
@@ -16,6 +19,7 @@ class GpxTrackIndex:
     def __init__(self, points: list[GpxPoint]) -> None:
         if not points:
             raise GpxError("GPX file contains no timestamped track points.")
+        self.video_start_time: datetime | None = None
         self.points = sorted(points, key=lambda point: point.timestamp)
         self._timestamps = [point.timestamp for point in self.points]
 
@@ -91,7 +95,9 @@ def load_track(track_path: Path) -> GpxTrackIndex:
         return load_gpx_track(track_path)
     if suffix == ".fit":
         return load_fit_track(track_path)
-    raise GpxError(f"Unsupported track file type: {track_path.suffix or 'none'}. Use .gpx or .fit.")
+    if suffix == ".csv":
+        return load_hover_csv_track(track_path)
+    raise GpxError(f"Unsupported track file type: {track_path.suffix or 'none'}. Use .gpx, .fit or Hover .csv.")
 
 
 def load_gpx_track(gpx_path: Path) -> GpxTrackIndex:
@@ -175,4 +181,73 @@ def _first_present(*values):
     for value in values:
         if value is not None:
             return value
+    return None
+
+
+def load_hover_csv_track(path: Path) -> GpxTrackIndex:
+    """Read Hover telemetry; UTC and presentation times are milliseconds.
+
+    Derive video zero independently of GPS availability, so a delayed first
+    fix does not shift the flight track to the start of the video.
+    """
+    points: list[GpxPoint] = []
+    starts: list[float] = []
+    try:
+        with path.open(encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle)
+            required = {"utc_time", "presentation_time", "latitude", "longitude"}
+            if not required.issubset(reader.fieldnames or []):
+                raise GpxError("Hover CSV requires utc_time, presentation_time, latitude and longitude columns.")
+            for row in reader:
+                try:
+                    utc_ms = float(row["utc_time"])
+                    presentation_ms = float(row["presentation_time"])
+                    if not math.isfinite(utc_ms) or not math.isfinite(presentation_ms) or utc_ms <= 0 or presentation_ms < 0:
+                        continue
+                    timestamp = datetime.fromtimestamp(utc_ms / 1000, timezone.utc)
+                    starts.append((utc_ms - presentation_ms) / 1000)
+                    latitude = float(row["latitude"])
+                    longitude = float(row["longitude"])
+                    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+                        continue
+                except (ValueError, TypeError, OverflowError, OSError):
+                    continue
+                try:
+                    elevation = float(row.get("altitude") or "nan")
+                except (ValueError, TypeError):
+                    elevation = float("nan")
+                points.append(GpxPoint(timestamp, latitude, longitude, elevation if math.isfinite(elevation) else None))
+    except (OSError, UnicodeError, csv.Error) as exc:
+        raise GpxError(f"Could not read Hover CSV: {path}") from exc
+    if not points:
+        raise GpxError("Hover CSV has no usable GPS points with timestamps and coordinates.")
+    track = GpxTrackIndex(points)
+    track.video_start_time = datetime.fromtimestamp(median(starts), timezone.utc)
+    return track
+
+
+def find_hover_track(video_path: Path) -> tuple[Path, GpxTrackIndex] | None:
+    """Find a usable matching sidecar beside the video or in Trajectory.
+
+    Exact stems take precedence over Hover's stem-identifier filenames.
+    Never pick an unrelated flight merely because it shares a directory.
+    """
+    try:
+        directories = [video_path.parent] + sorted(
+            p for p in video_path.parent.iterdir() if p.is_dir() and p.name.lower() == "trajectory"
+        )
+        stem = video_path.stem.lower()
+        for directory in directories:
+            candidates = sorted(
+                (p for p in directory.iterdir() if p.is_file() and p.suffix.lower() == ".csv"
+                 and (p.stem.lower() == stem or p.stem.lower().startswith(stem + "-"))),
+                key=lambda p: (p.stem.lower() != stem, p.name.lower()),
+            )
+            for path in candidates:
+                try:
+                    return path, load_hover_csv_track(path)
+                except GpxError:
+                    continue
+    except OSError:
+        return None
     return None

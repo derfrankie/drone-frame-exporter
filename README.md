@@ -12,6 +12,21 @@ The main workflow is visual:
 
 No uploads or cloud processing are required.
 
+## Hover Pro / Pro Max trajectory CSV
+
+Matching Hover CSV files are loaded automatically from the video's folder or its
+`Trajectory` subfolder. Filenames must match the video stem, optionally followed
+by `-<identifier>` (for example `HOVER_X1PROMAX_0398-ed66ce49-9343.csv`).
+Files without usable coordinates are skipped; embedded GPS remains the fallback.
+An explicitly selected track takes priority. Use **Use automatic GPS** to return
+to automatic selection, or **Choose…** beside Track to select a Hover CSV manually.
+CLI export also discovers CSVs automatically; `--gpx path/to/flight.csv` selects
+one explicitly, and `inspect-track --track path/to/flight.csv` inspects it.
+
+Hover's `utc_time` and `presentation_time` columns provide the video start time
+(in milliseconds), independently of when the first GPS fix arrives. As with other
+tracks, frame locations use nearest-point matching, including outside GPS coverage.
+
 ## Status
 
 This repository is an MVP with a working desktop UI and CLI.

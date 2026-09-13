@@ -385,3 +385,16 @@ def test_rebase_gps_points_aligns_embedded_track_to_video_start() -> None:
     )
     assert rebased[0].timestamp == datetime(2024, 8, 16, 14, 8, 59, tzinfo=timezone.utc)
     assert rebased[1].timestamp == datetime(2024, 8, 16, 14, 9, 0, tzinfo=timezone.utc)
+
+
+def test_hover_csv_sync_preserves_delayed_gps_fix(tmp_path):
+    video_path = tmp_path / 'HOVER_X1PROMAX_0001.mp4'
+    csv_path = tmp_path / 'HOVER_X1PROMAX_0001-flight.csv'
+    csv_path.write_text('utc_time,presentation_time,latitude,longitude,altitude\n'
+                        '1789130514324,862,,,\n'
+                        '1789130516324,2862,49.13,9.07,236.4\n')
+    video = VideoMetadata(video_path, 20, 1920, 1080, 30, None, 'mp4')
+    track = _load_track_for_video_sync(video_path, video, None)
+    resolved = resolve_frame_time(2.862, video, track, SYNC_MODE_OFFSET, offset_seconds=0)
+    assert resolved.resolved_timestamp == datetime.fromtimestamp(1789130516.324, timezone.utc)
+    assert (track.start_time - video.embedded_gps_start_time).total_seconds() == 2.862
