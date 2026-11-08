@@ -398,3 +398,92 @@ def test_hover_csv_sync_preserves_delayed_gps_fix(tmp_path):
     resolved = resolve_frame_time(2.862, video, track, SYNC_MODE_OFFSET, offset_seconds=0)
     assert resolved.resolved_timestamp == datetime.fromtimestamp(1789130516.324, timezone.utc)
     assert (track.start_time - video.embedded_gps_start_time).total_seconds() == 2.862
+
+
+@pytest.fixture
+def sync_window(tmp_path, monkeypatch):
+    # Exercise the real UI slots without native display services or video decoding.
+    monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
+    monkeypatch.setenv('DRONE_FRAME_EXTRACTOR_WEB_MAP', '0')
+    from PySide6.QtCore import QSettings
+    from PySide6.QtMultimedia import QMediaPlayer
+    from PySide6.QtWidgets import QApplication
+    from app.ui import main_window
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(main_window, 'QSettings', lambda *args: QSettings(str(tmp_path / 'settings.ini'), QSettings.IniFormat))
+    monkeypatch.setattr(QMediaPlayer, 'setSource', lambda *args: None)
+    monkeypatch.setattr(main_window, 'inspect_video', lambda path: VideoMetadata(
+        path, 60.0, 1920, 1080, 30.0,
+        datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc), 'mp4',
+    ))
+    window = main_window.DroneFrameExtractorWindow()
+    yield window
+    window.close()
+    del window
+    # Keep the application alive until after the window has been closed.
+    assert app is not None
+
+
+def _hover_video_pair(tmp_path):
+    paths = [tmp_path / f'HOVER_X1PROMAX_{number:04d}.mp4' for number in (1, 2)]
+    for number, path in enumerate(paths):
+        path.touch()
+        base = 1789130514324 + number * 60000
+        path.with_name(path.stem + '-flight.csv').write_text(
+            'utc_time,presentation_time,latitude,longitude,altitude\n'
+            f'{base},1000,49.13,9.07,236.4\n'
+            f'{base + 1000},2000,49.14,9.08,236.5\n'
+        )
+    return paths
+
+
+@pytest.mark.parametrize('saved_target', [False, True])
+def test_switch_hover_video_keeps_manual_time_adjustments(sync_window, tmp_path, saved_target):
+    from core.project_state import VideoProjectState, save_video_project_state, load_video_project_state
+
+    first, second = _hover_video_pair(tmp_path)
+    if saved_target:
+        save_video_project_state(second, VideoProjectState(
+            video_path=str(second), frame_seconds=[4.0], gpx_source='hover-csv',
+            offset_seconds=90.0, shift_hours=-1.0,
+        ))
+    window = sync_window
+    window._load_video(first)
+    window.offset_spin.setValue(-2.375)
+    window._set_shift_hours(2.0)
+    first_start = window.video_metadata.embedded_gps_start_time
+    window._load_adjacent_video(1)
+
+    assert window.video_metadata.path == second
+    assert window._gpx_source == 'hover-csv'
+    assert window.video_metadata.embedded_gps_start_time != first_start
+    assert window.offset_spin.value() == -2.375
+    assert window._selected_shift_hours() == 2.0
+    resolved = window._resolve_frame(1.0)
+    from datetime import timedelta
+    assert resolved.resolved_timestamp == window.video_metadata.embedded_gps_start_time + timedelta(seconds=-1.375)
+    if saved_target:
+        assert [marker.frame_seconds for marker in window.marker_entries] == [4.0]
+        state = load_video_project_state(second)
+        assert state.frame_seconds == [4.0]
+        assert state.offset_seconds == -2.375
+        assert state.shift_hours == 2.0
+    window._load_adjacent_video(-1)
+    assert window.video_metadata.path == first
+    assert window.offset_spin.value() == -2.375
+    assert window._selected_shift_hours() == 2.0
+
+
+def test_first_hover_video_restores_saved_time_adjustments(sync_window, tmp_path):
+    from core.project_state import VideoProjectState, save_video_project_state
+
+    first, _ = _hover_video_pair(tmp_path)
+    save_video_project_state(first, VideoProjectState(
+        video_path=str(first), frame_seconds=[3.0], gpx_source='hover-csv',
+        offset_seconds=7.125, shift_hours=-2.0,
+    ))
+    sync_window._load_video(first)
+    assert sync_window.offset_spin.value() == 7.125
+    assert sync_window._selected_shift_hours() == -2.0
+    assert [marker.frame_seconds for marker in sync_window.marker_entries] == [3.0]

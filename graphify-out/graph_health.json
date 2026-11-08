@@ -1,0 +1,215 @@
+{
+  "node_count": 446,
+  "unverified_node_count": 0,
+  "raw_edge_count": 1371,
+  "non_object_edges": 0,
+  "missing_endpoint_edges": 0,
+  "dangling_endpoint_edges": 120,
+  "external_reference_edges": 0,
+  "self_loop_edges": 1,
+  "valid_candidate_edges": 1251,
+  "exact_duplicate_edges": 0,
+  "directed_unique_endpoint_pairs": 1171,
+  "directed_same_endpoint_collapsed_edges": 80,
+  "undirected_unique_endpoint_pairs": 1171,
+  "undirected_same_endpoint_collapsed_edges": 80,
+  "same_endpoint_group_count": 73,
+  "relation_variant_groups": 58,
+  "source_file_variant_groups": 0,
+  "source_location_variant_groups": 2,
+  "context_variant_groups": 13,
+  "post_build_graph_type": "Graph",
+  "post_build_node_count": 478,
+  "post_build_edge_count": 1286,
+  "post_build_error": "",
+  "producer_suppression": {
+    "path": "/Users/fneu3006/Library/Application Support/pipx/venvs/graphifyy/lib/python3.15/site-packages/graphify/extract.py",
+    "total_sites": 12,
+    "sites": [
+      {
+        "line": 1856,
+        "name": "seen_ids",
+        "tuple_arity": 0,
+        "sample": "seen_ids = {n[\"id\"] for n in nodes}"
+      },
+      {
+        "line": 2419,
+        "name": "seen_ids",
+        "tuple_arity": 0,
+        "sample": "seen_ids = {n[\"id\"] for n in nodes}"
+      },
+      {
+        "line": 2421,
+        "name": "seen_doc_refs",
+        "tuple_arity": 0,
+        "sample": "seen_doc_refs: set[str] = set()"
+      },
+      {
+        "line": 3088,
+        "name": "seen_ids",
+        "tuple_arity": 0,
+        "sample": "seen_ids: set[str] = {n[\"id\"] for n in nodes}"
+      },
+      {
+        "line": 3235,
+        "name": "seen_ids",
+        "tuple_arity": 0,
+        "sample": "seen_ids = {n.get(\"id\") for n in nodes}"
+      },
+      {
+        "line": 4376,
+        "name": "seen_keys",
+        "tuple_arity": 0,
+        "sample": "seen_keys: set[tuple] = set()"
+      },
+      {
+        "line": 4562,
+        "name": "seen_keys",
+        "tuple_arity": 0,
+        "sample": "seen_keys: set[tuple] = set()"
+      },
+      {
+        "line": 8269,
+        "name": "seen_ids",
+        "tuple_arity": 0,
+        "sample": "seen_ids: set[str] = set()"
+      },
+      {
+        "line": 8377,
+        "name": "seen_ids",
+        "tuple_arity": 0,
+        "sample": "seen_ids: set[str] = set()"
+      },
+      {
+        "line": 8456,
+        "name": "seen_ids",
+        "tuple_arity": 0,
+        "sample": "seen_ids: set[str] = set()"
+      },
+      {
+        "line": 8981,
+        "name": "seen_ids",
+        "tuple_arity": 0,
+        "sample": "seen_ids: set[str] = set()"
+      },
+      {
+        "line": 8982,
+        "name": "seen_edges",
+        "tuple_arity": 4,
+        "sample": "seen_edges: set[tuple[str, str, str, str | None]] = set()"
+      }
+    ],
+    "error": ""
+  },
+  "examples": [
+    {
+      "source": "src_core_export_build_output_path",
+      "target": "src_core_export_py_path",
+      "edge_count": 3,
+      "relations": [
+        "references"
+      ],
+      "source_files": [
+        "src/core/export.py"
+      ],
+      "source_locations": [
+        "L133"
+      ],
+      "contexts": [
+        "generic_arg",
+        "parameter_type",
+        "return_type"
+      ]
+    },
+    {
+      "source": "src_core_export_record_from_export",
+      "target": "src_core_models_exportedframerecord",
+      "edge_count": 3,
+      "relations": [
+        "calls",
+        "references",
+        "uses"
+      ],
+      "source_files": [
+        "src/core/export.py"
+      ],
+      "source_locations": [
+        "L234",
+        "L239",
+        "L245"
+      ],
+      "contexts": [
+        "",
+        "call",
+        "return_type"
+      ]
+    },
+    {
+      "source": "src_core_video_inspect_video",
+      "target": "src_core_models_videometadata",
+      "edge_count": 3,
+      "relations": [
+        "calls",
+        "references",
+        "uses"
+      ],
+      "source_files": [
+        "src/core/video.py"
+      ],
+      "source_locations": [
+        "L23",
+        "L56"
+      ],
+      "contexts": [
+        "",
+        "call",
+        "return_type"
+      ]
+    },
+    {
+      "source": "src_core_video_load_embedded_gps_track",
+      "target": "src_core_gpx_gpxtrackindex",
+      "edge_count": 3,
+      "relations": [
+        "calls",
+        "references",
+        "uses"
+      ],
+      "source_files": [
+        "src/core/video.py"
+      ],
+      "source_locations": [
+        "L185",
+        "L188",
+        "L209"
+      ],
+      "contexts": [
+        "",
+        "call",
+        "return_type"
+      ]
+    },
+    {
+      "source": "src_core_video_parse_embedded_gps_points",
+      "target": "src_core_models_gpxpoint",
+      "edge_count": 3,
+      "relations": [
+        "calls",
+        "references",
+        "uses"
+      ],
+      "source_files": [
+        "src/core/video.py"
+      ],
+      "source_locations": [
+        "L225",
+        "L236"
+      ],
+      "contexts": [
+        "",
+        "call",
+        "generic_arg"
+      ]
+    }
+  ]
+}

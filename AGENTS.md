@@ -40,6 +40,13 @@ Local-first Python desktop/CLI app for extracting still frames from drone videos
 - For sync behavior, update or add tests in `tests/test_sync.py` before changing timestamp semantics.
 - For file format loading, add focused tests in `tests/test_gpx.py`.
 
+## Codebase Navigation with Graphify
+
+- Use the existing graph in `graphify-out/graph.json` whenever possible to navigate the codebase, investigate behavior, and understand dependencies before editing.
+- Prefer targeted `graphify query`, `graphify explain`, and `graphify path` commands with exact file or symbol names. Use `graphify-out/GRAPH_REPORT.md` for an overview and `graphify-out/graph.html` for interactive exploration.
+- Verify graph findings against the current source and tests before drawing conclusions or making changes. Inferred edges and graph paths are navigation aids, not proof of runtime behavior; the graph may be stale or incomplete.
+- Reuse the existing graph rather than rebuilding it for each question. Update it when relevant source changes make it stale. If the graph cannot answer a question, continue with focused source searches and reads.
+
 ## Packaging
 
 - macOS app packaging uses `setup.py` and `py2app`.

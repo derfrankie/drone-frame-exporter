@@ -186,6 +186,8 @@ The Sync panel exposes:
 - `Relative Start`
   - used only in `relative-start` mode
 
+When switching videos, `Derived Offset` and `Export Time Shift` carry over from the current video, including when the next video automatically loads its own Hover CSV. These current corrections take priority over older saved corrections for the next video; its saved photo markers still restore. The first video opened restores its own saved sync settings.
+
 ### 3. Scrub to the exact frame
 
 - drag the playhead

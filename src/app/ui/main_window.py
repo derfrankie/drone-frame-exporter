@@ -9,7 +9,6 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QApplication,
     QComboBox,
     QDateTimeEdit,
     QDoubleSpinBox,
@@ -503,10 +502,12 @@ class DroneFrameExtractorWindow(QMainWindow):
 
     def _load_video(self, path: Path) -> None:
         previous_video = self.video_metadata.path if self.video_metadata is not None else None
+        time_adjustments = (self.offset_spin.value(), self._selected_shift_hours()) if previous_video is not None else None
         if previous_video != path:
             self._clear_marker_entries()
+        # Qt's native WaitCursor can segfault in Cocoa cursor image registration.
+        # Use status messages for busy feedback instead (also for tracks/export).
         self.statusBar().showMessage("Inspecting video metadata…")
-        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self.video_metadata = inspect_video(path)
         except DroneFrameExtractorError as exc:
@@ -514,37 +515,46 @@ class DroneFrameExtractorWindow(QMainWindow):
             self.statusBar().showMessage("Video loading failed.")
             self._refresh_video_nav_buttons()
             return
+        # Track discovery and saved settings emit UI signals. Do not persist
+        # intermediate resets over the destination video's saved photo markers.
+        was_restoring = self._restoring_project_state
+        self._restoring_project_state = True
+        try:
+            self.video_path_edit.setText(str(path))
+            self._refresh_video_nav_buttons()
+            preferred_export_format = "tiff" if is_wide_gamut_source(self.video_metadata) else "jpg"
+            export_index = self.export_format_combo.findText(preferred_export_format)
+            if export_index >= 0:
+                self.export_format_combo.setCurrentIndex(export_index)
+            self._reset_embedded_auto_sync_if_needed()
+            if self._gpx_source in {"embedded", "hover-csv"}:
+                self._clear_track_state(clear_gpx_field=True)
+            self._pending_first_frame_seek = True
+            self.player.setSource(QUrl.fromLocalFile(str(path.resolve())))
+            self.statusBar().showMessage(f"Loaded video metadata: {path.name}  |  preparing first frame…")
+            if self._gpx_source != "external":
+                self._try_load_embedded_gpx(path)
+            if not self._restore_project_state_for_current_video():
+                self._restore_exported_markers_for_current_video()
         finally:
-            QApplication.restoreOverrideCursor()
-        self.video_path_edit.setText(str(path))
-        self._refresh_video_nav_buttons()
-        preferred_export_format = "tiff" if is_wide_gamut_source(self.video_metadata) else "jpg"
-        export_index = self.export_format_combo.findText(preferred_export_format)
-        if export_index >= 0:
-            self.export_format_combo.setCurrentIndex(export_index)
-        self._reset_embedded_auto_sync_if_needed()
-        if self._gpx_source in {"embedded", "hover-csv"}:
-            self._clear_track_state(clear_gpx_field=True)
-        self._pending_first_frame_seek = True
-        self.player.setSource(QUrl.fromLocalFile(str(path.resolve())))
-        self.statusBar().showMessage(f"Loaded video metadata: {path.name}  |  preparing first frame…")
-        if self._gpx_source != "external":
-            self._try_load_embedded_gpx(path)
-        if not self._restore_project_state_for_current_video():
-            self._restore_exported_markers_for_current_video()
+            if time_adjustments is not None:
+                # Current session corrections win when navigating between clips.
+                with QSignalBlocker(self.offset_spin), QSignalBlocker(self.shift_hours_combo):
+                    self.offset_spin.setValue(time_adjustments[0])
+                    self._set_shift_hours(time_adjustments[1])
+            self._restoring_project_state = was_restoring
         self._refresh_current_info()
+        self._refresh_track_view()
+        self._persist_project_state_if_ready()
 
     def _load_gpx(self, path: Path) -> None:
         self.statusBar().showMessage("Loading track…")
-        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self.gpx_index = load_track(path)
         except DroneFrameExtractorError as exc:
             QMessageBox.critical(self, "Track Error", str(exc))
             self.statusBar().showMessage("Track loading failed.")
             return
-        finally:
-            QApplication.restoreOverrideCursor()
         # An explicitly selected track is authoritative.  Do not let stale or
         # corrupt GoPro telemetry affect its time mapping.
         if self.video_metadata is not None:
@@ -648,13 +658,10 @@ class DroneFrameExtractorWindow(QMainWindow):
             return
 
         self.statusBar().showMessage("Loading embedded GoPro GPS track…")
-        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             embedded_track = load_embedded_gps_track(video_path)
         except DroneFrameExtractorError:
             embedded_track = None
-        finally:
-            QApplication.restoreOverrideCursor()
 
         if embedded_track is None:
             self._clear_track_state(clear_gpx_field=True)
@@ -1011,11 +1018,12 @@ class DroneFrameExtractorWindow(QMainWindow):
         if state is None:
             return False
 
+        was_restoring = self._restoring_project_state
         self._restoring_project_state = True
         try:
             self._apply_project_state(state)
         finally:
-            self._restoring_project_state = False
+            self._restoring_project_state = was_restoring
         self._refresh_marker_list()
         self.statusBar().showMessage(
             f"Restored {len(self.marker_entries)} saved photo markers for {self.video_metadata.path.name}"
@@ -1034,6 +1042,14 @@ class DroneFrameExtractorWindow(QMainWindow):
         self._set_combo_text(self.manifest_combo, state.manifest_format)
         self.filename_middle_edit.setText(state.filename_middle)
 
+        if state.gpx_source == "external" and state.gpx_path:
+            gpx_path = Path(state.gpx_path)
+            if gpx_path.exists():
+                self._load_gpx(gpx_path)
+        elif state.gpx_source in {"embedded", "hover-csv"} and self.video_metadata is not None:
+            self._try_load_embedded_gpx(self.video_metadata.path)
+
+        # Automatic track loading establishes defaults; saved corrections apply last.
         self._set_combo_text(self.sync_mode_combo, state.sync_mode)
         self._set_reference_mode(state.reference_mode)
         self.offset_spin.setValue(state.offset_seconds or 0.0)
@@ -1048,13 +1064,6 @@ class DroneFrameExtractorWindow(QMainWindow):
                 with QSignalBlocker(self.start_time_edit):
                     self.start_time_edit.setDateTime(QDateTime(local_display_time))
                 self._relative_start_override_utc = relative_start_time
-
-        if state.gpx_source == "external" and state.gpx_path:
-            gpx_path = Path(state.gpx_path)
-            if gpx_path.exists():
-                self._load_gpx(gpx_path)
-        elif state.gpx_source in {"embedded", "hover-csv"} and self.video_metadata is not None:
-            self._try_load_embedded_gpx(self.video_metadata.path)
 
     @staticmethod
     def _set_combo_text(combo: QComboBox, value: str) -> None:
@@ -1300,8 +1309,8 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.output_dir = Path(self.output_edit.text().strip())
         self.settings.setValue("last_output_dir", str(self.output_dir))
         frame_requests = [ExportFrameRequest(frame_seconds=entry.frame_seconds) for entry in self.marker_entries]
+        self.statusBar().showMessage("Exporting selected photos…")
 
-        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             records, manifest_path = export_frames(
                 video_metadata=self.video_metadata,
@@ -1322,8 +1331,6 @@ class DroneFrameExtractorWindow(QMainWindow):
             QMessageBox.critical(self, "Export Failed", str(exc))
             self.statusBar().showMessage("Export failed.")
             return
-        finally:
-            QApplication.restoreOverrideCursor()
 
         QMessageBox.information(
             self,
