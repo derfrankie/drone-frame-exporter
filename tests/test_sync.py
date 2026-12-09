@@ -487,3 +487,67 @@ def test_first_hover_video_restores_saved_time_adjustments(sync_window, tmp_path
     assert sync_window.offset_spin.value() == 7.125
     assert sync_window._selected_shift_hours() == -2.0
     assert [marker.frame_seconds for marker in sync_window.marker_entries] == [3.0]
+
+
+def test_loaded_gpx_is_not_overridden_by_automatic_gps_until_requested(sync_window, tmp_path, monkeypatch):
+    from app.ui import main_window
+    from core.project_state import VideoProjectState, save_video_project_state
+
+    gpx_path = tmp_path / "external.gpx"
+    gpx_path.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<gpx version="1.1" creator="test"><trk><trkseg>'
+        '<trkpt lat="49.10" lon="9.01"><ele>200</ele><time>2026-09-01T12:00:00Z</time></trkpt>'
+        '<trkpt lat="49.11" lon="9.02"><ele>201</ele><time>2026-09-01T12:01:00Z</time></trkpt>'
+        '</trkseg></trk></gpx>\n',
+        encoding="utf-8",
+    )
+    video_path = tmp_path / "GX010001.MP4"
+    video_path.touch()
+    save_video_project_state(
+        video_path,
+        VideoProjectState(video_path=str(video_path), frame_seconds=[], gpx_source="embedded"),
+    )
+
+    monkeypatch.setattr(
+        main_window,
+        "inspect_video",
+        lambda path: VideoMetadata(
+            path,
+            60.0,
+            1920,
+            1080,
+            30.0,
+            datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc),
+            "mp4",
+            has_embedded_gps=True,
+            embedded_gps_format="gpmd",
+        ),
+    )
+    embedded_track = GpxTrackIndex(
+        points=[
+            GpxPoint(datetime(2026, 9, 1, 12, 0, 0, tzinfo=timezone.utc), 48.0, 8.0, 100.0),
+            GpxPoint(datetime(2026, 9, 1, 12, 1, 0, tzinfo=timezone.utc), 48.01, 8.01, 101.0),
+        ]
+    )
+    embedded_calls = 0
+
+    def fake_load_embedded(_path: Path) -> GpxTrackIndex:
+        nonlocal embedded_calls
+        embedded_calls += 1
+        return embedded_track
+
+    monkeypatch.setattr(main_window, "load_embedded_gps_track", fake_load_embedded)
+
+    sync_window._load_gpx(gpx_path)
+    sync_window._load_video(video_path)
+
+    assert embedded_calls == 0
+    assert sync_window._gpx_source == "external"
+    assert sync_window.gpx_path_edit.text() == str(gpx_path)
+
+    sync_window._use_automatic_track()
+
+    assert embedded_calls == 1
+    assert sync_window._gpx_source == "embedded"
+    assert sync_window.gpx_index is embedded_track

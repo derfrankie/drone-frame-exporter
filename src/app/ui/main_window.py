@@ -1046,7 +1046,11 @@ class DroneFrameExtractorWindow(QMainWindow):
             gpx_path = Path(state.gpx_path)
             if gpx_path.exists():
                 self._load_gpx(gpx_path)
-        elif state.gpx_source in {"embedded", "hover-csv"} and self.video_metadata is not None:
+        elif (
+            self._gpx_source != "external"
+            and state.gpx_source in {"embedded", "hover-csv"}
+            and self.video_metadata is not None
+        ):
             self._try_load_embedded_gpx(self.video_metadata.path)
 
         # Automatic track loading establishes defaults; saved corrections apply last.

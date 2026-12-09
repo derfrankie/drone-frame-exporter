@@ -403,8 +403,10 @@ Build a local `.app` bundle with `py2app`:
 ```bash
 source .venv/bin/activate
 python -m pip install -e ".[macos-app]"
-python setup.py py2app
+make mac-app
 ```
+
+`make mac-app` stages the `py2app` build under `/private/tmp` and moves the signed bundle into `dist/` to avoid macOS/Syncthing permission errors when modifying bundled `.app` binaries in place.
 
 The built app will be placed in:
 
