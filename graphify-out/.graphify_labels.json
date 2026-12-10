@@ -1,1 +1,17 @@
-{"0": "Desktop Interaction and Playback", "1": "Video and Metadata Services", "2": "CLI and Track Loading", "3": "Track Synchronization and Presentation", "4": "Frame Export and Manifests", "5": "GoPro Color and Editability", "6": "Camera Detection and Metadata", "7": "Native Track Map Rendering", "8": "Documented Workflow and Sync", "9": "Web Map Bridge", "10": "Map Panel Coordination", "11": "Project State Persistence", "12": "macOS Package Dependencies", "13": "Application Launch and Runtime", "14": "Qt Map Module Imports", "15": "Source Application Bootstrap", "16": "Application Package", "17": "Desktop UI Package", "18": "Core Services Package", "19": "Project Package Metadata", "20": "Models Package", "21": "Services Package"}
+{
+  "0": "Desktop Interaction and Playback",
+  "1": "Video and Metadata Services",
+  "2": "CLI and Track Loading",
+  "3": "Track Synchronization and Presentation",
+  "4": "Frame Export and Manifests",
+  "5": "GoPro Color and Editability",
+  "6": "Camera Detection and Metadata",
+  "9": "Web Map Bridge",
+  "12": "macOS Package Dependencies",
+  "16": "Application Package",
+  "17": "Desktop UI Package",
+  "18": "Core Services Package",
+  "19": "Project Package Metadata",
+  "20": "Models Package",
+  "21": "Services Package"
+}

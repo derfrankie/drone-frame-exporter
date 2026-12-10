@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.services.presentation import build_track_markers, build_track_samples
+from app.ui.import_dialog import ImportDialog
 from app.ui.map_panel import MapPanel
 from core.errors import DroneFrameExtractorError
 from core.export import export_frames, load_exported_frame_seconds
@@ -218,6 +219,8 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.auto_track_button = QPushButton("Use automatic GPS")
         self.auto_track_button.setToolTip("Use matching Hover CSV beside the video or in Trajectory, otherwise embedded GPS.")
         files_layout.addWidget(self.auto_track_button, 3, 1, 1, 3)
+        self.import_footage_button = QPushButton("Import Footage…")
+        files_layout.addWidget(self.import_footage_button, 4, 1, 1, 3)
 
         sync_group = QGroupBox("Sync", widget)
         sync_form = QFormLayout(sync_group)
@@ -392,6 +395,7 @@ class DroneFrameExtractorWindow(QMainWindow):
 
     def _connect_signals(self) -> None:
         self.video_button.clicked.connect(self._choose_video)
+        self.import_footage_button.clicked.connect(self._import_footage)
         self.previous_video_button.clicked.connect(lambda: self._load_adjacent_video(-1))
         self.next_video_button.clicked.connect(lambda: self._load_adjacent_video(1))
         self.gpx_button.clicked.connect(self._choose_gpx)
@@ -435,6 +439,11 @@ class DroneFrameExtractorWindow(QMainWindow):
         self.gpx_step_forward_1_button.clicked.connect(lambda: self._step_gpx_cursor(1))
         self.gpx_step_forward_5_button.clicked.connect(lambda: self._step_gpx_cursor(5))
         self.track_widget.pointScrubbed.connect(self._on_track_scrubbed)
+
+    def _import_footage(self) -> None:
+        dialog = ImportDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _choose_video(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Choose video", "", "Videos (*.mp4 *.mov *.m4v *.avi);;All files (*)")

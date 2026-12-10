@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -63,7 +64,7 @@ def detect_camera_metadata_from_path(path: Path) -> CameraMetadata | None:
     if _looks_like_hover_media_name(stem):
         return HOVER_PRO_MAX_METADATA
 
-    if "GOPRO" in parent_parts or _looks_like_gopro_media_name(name):
+    if any(re.fullmatch(r"(?:[0-9]{3})?GOPRO", part) for part in parent_parts) or _looks_like_gopro_media_name(name):
         return GOPRO_HERO13_METADATA
 
     return None

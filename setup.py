@@ -28,6 +28,8 @@ OPTIONS = {
         "gpxpy",
         "rich",
         "typer",
+        "app.ui.import_dialog",
+        "core.footage_import",
     ],
     "plist": {
         "CFBundleName": APP_NAME,
